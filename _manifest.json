@@ -1,0 +1,42 @@
+{
+  "manifest_version": 2,
+  "id": "singulair.turtule-soup-host",
+  "version": "1.0.0",
+  "name": "海龟汤游戏主持人",
+  "description": "让麦麦主持海龟汤游戏。",
+  "author": {
+    "name": "Singulair-x",
+    "url": "https://github.com/Singulair-x"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/Mai-with-u/plugin-repo",
+    "documentation": "https://github.com/Mai-with-u/maibot-plugin-sdk/blob/main/docs/guide.md"
+  },
+  "host_application": {
+    "min_version": "1.1.0",
+    "max_version": "1.99.99"
+  },
+  "sdk": {
+    "min_version": "2.7.1",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "plugin_type": "game",
+  "capabilities": [
+    "send.text"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "display": {
+    "icon": {
+      "type": "lucide",
+      "value": "soup"
+    }
+  }
+  
+}

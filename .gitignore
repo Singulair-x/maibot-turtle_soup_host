@@ -1,0 +1,5 @@
+CODEX.md
+__pycache__/
+*.pyc
+tests/
+config.toml

@@ -419,37 +419,6 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             f"{reveal_prefix} <猜测>：提交最终猜测。"
         )
 
-    @Command(
-        "turtle_soup_message_fallback",
-        description="在不分发入站 Hook 的运行时中接管海龟汤消息",
-        pattern=r"^(?!/)(?P<content>[\s\S]+)$",
-    )
-    async def handle_game_message_command(
-        self,
-        stream_id: str = "",
-        text: str = "",
-        **kwargs: Any,
-    ) -> tuple[bool, str, int]:
-        """通过命令链兼容接管游戏消息。"""
-
-        del kwargs
-        if not self.config.plugin.enabled or not stream_id:
-            return True, "", 0
-
-        message_text = text.strip()
-        lock = self._get_stream_lock(stream_id)
-        async with lock:
-            state = self._states.get(stream_id)
-            if state is None or not state.active or state.paused:
-                return True, "", 0
-
-            try:
-                await self._handle_active_message(stream_id, state, message_text)
-            except Exception as exc:
-                self.ctx.logger.error("通过命令链处理海龟汤消息失败", exc_info=True)
-                await self.ctx.send.text(f"海龟汤处理失败：{exc}", stream_id)
-            return True, "", 1
-
     @HookHandler(
         "chat.receive.after_process",
         name="turtle_soup_message_gate",
@@ -463,9 +432,13 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
         if not self.config.plugin.enabled:
             return None
 
-        stream_id = self._message_value(message, kwargs, "stream_id")
+        stream_id = self._message_value(message, kwargs, "session_id")
         text = self._message_text(message, kwargs)
         if not stream_id or text.startswith("/hgt"):
+            return None
+
+        state = self._states.get(stream_id)
+        if state is None or not state.active or state.paused:
             return None
 
         lock = self._get_stream_lock(stream_id)

@@ -1,5 +1,5 @@
 # 海龟汤游戏主持人
-`turtule_soup_host` 是一个 MaiBot 第三方插件，用于让 MaiBot 主持海龟汤游戏，调用AI功能完成提问回答、提示提供、线索整理和最终猜测判定。
+`turtle_soup_host` 是一个 MaiBot 第三方插件，用于让 MaiBot 主持海龟汤游戏，调用AI功能完成提问回答、提示提供、线索整理和最终猜测判定。
 
 ## 特性
 

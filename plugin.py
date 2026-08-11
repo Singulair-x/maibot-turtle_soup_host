@@ -785,7 +785,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
         self._soups = soups
 
     @staticmethod
-    def _read_soups(soup_path: Path) -> Dict[str, Soup]
+    def _read_soups(soup_path: Path) -> Dict[str, Soup]:
         """读取并校验题库，返回与插件共享状态隔离的新字典。"""
 
         try:

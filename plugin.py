@@ -272,7 +272,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
         """加载题库和已保存的聊天流游戏状态。"""
 
         self._validate_config()
-        self._load_soups()
+        await self._load_soups()
         self._state_path = self.ctx.paths.data_dir / "game_states.json"
         await asyncio.to_thread(self._state_path.parent.mkdir, parents=True, exist_ok=True)
         await self._load_states()
@@ -356,7 +356,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             raw_soups.append({"id": soup_id, "name": name, "puzzle": puzzle, "solution": solution})
             content = json.dumps(raw_soups, ensure_ascii=False, indent=2)
             await asyncio.to_thread(self._soup_path.write_text, content, encoding="utf-8")
-            self._load_soups()
+            await self._load_soups()
 
         return await self._respond_command(f"✅已导入海龟汤，编号：{soup_id}。", stream_id)
 
@@ -780,8 +780,14 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
                 if name != other_name and other_value.startswith(value):
                     raise ValueError(f"{name}不能作为{other_name}的开头")
 
-    def _load_soups(self) -> None:
-        soup_path = self._soup_path
+    async def _load_soups(self) -> None:
+        soups = await asyncio.to_thread(self._read_soups, self._soup_path)
+        self._soups = soups
+
+    @staticmethod
+    def _read_soups(soup_path: Path) -> Dict[str, Soup]
+        """读取并校验题库，返回与插件共享状态隔离的新字典。"""
+
         try:
             raw_soups = json.loads(soup_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
@@ -802,7 +808,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             if soup_id in soups:
                 raise ValueError(f"海龟汤题库存在重复编号：{soup_id}")
             soups[soup_id] = Soup(soup_id=soup_id, name=name, puzzle=puzzle, solution=solution)
-        self._soups = soups
+        return soups
 
     async def _load_states(self) -> None:
         if self._state_path is None:

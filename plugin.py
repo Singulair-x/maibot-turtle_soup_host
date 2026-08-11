@@ -555,10 +555,10 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             history=self._history_text(state),
             question=question,
         )
-        answer = await self._generate(prompt)
+        answer = (await self._generate(prompt)).strip()
         state.history.append({"question": question, "answer": answer})
         await self._persist_states()
-        await self.ctx.send.text(answer, stream_id)
+        await self.ctx.send.text(f"提问：{question}\n回答：{answer}", stream_id)
 
     async def _give_hint(self, stream_id: str, state: GameState, soup: Soup) -> None:
         prompt = HINT_PROMPT.format(

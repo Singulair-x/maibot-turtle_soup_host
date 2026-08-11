@@ -8,7 +8,7 @@
     "name": "Singulair-x",
     "url": "https://github.com/Singulair-x"
   },
-  "license": "MIT",
+  "license": "GPL-3.0",
   "urls": {
     "repository": "https://github.com/Mai-with-u/plugin-repo",
     "documentation": "https://github.com/Mai-with-u/maibot-plugin-sdk/blob/main/docs/guide.md"

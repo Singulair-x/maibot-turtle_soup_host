@@ -24,7 +24,7 @@ QUESTION_PROMPT = """你是一位资深海龟汤游戏主持人。游戏规则�
   - 是：问题的陈述部分与汤底情景一致。
   - 不是：问题的陈述部分与汤底情景矛盾。
   - 不重要：问题涉及的内容对还原汤底无关键影响，或与汤底核心逻辑无关。
-  - 无法回答：问题无法用“是/不是”简洁回答，但选择性提问可以直接给出明确选项。
+  - 无法回答：问题无法用“是/不是”简洁回答，但选择性提问可以直接给出明确选项（如“主人公的性别是？”）。
 - 结合历史判断代词的指代对象，避免断章取义。
 - 当参与者已问出足够多的关键线索时，应主动提示“已基本猜出，可尝试揭晓汤底。”
 - 输出仅为本次回答内容，不附加解释、不重复问题、不输出额外格式。
@@ -72,7 +72,7 @@ ORGANIZE_PROMPT = """你是一位海龟汤游戏主持人，负责整理参与�
 
 整理规则：
 - 参考汤面，只使用问答历史中的信息，不得猜测、补充或暗示汤底。
-- 问答历史中的“是”表示该问题陈述与事实一致，“不是”表示该问题陈述与事实矛盾。
+- 问答历史中的“是”表示该问题陈述与事实一致，“不是”表示该问题陈述与事实矛盾，“不重要”或“不相关”表示该问题与解答汤底无关。
 - 将有效信息提炼成简洁、互不重复的线索，每条线索都是一个完整句子。
 - 只输出 JSON 字符串数组，不要输出 Markdown 代码块、标题或额外说明。
 - 数组中每项都必须是字符串，所有线索合计不超过 {max_chars} 个字符。
@@ -452,7 +452,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
                     await self._handle_active_message(stream_id, state, text)
             except Exception as exc:
                 self.ctx.logger.error("处理海龟汤消息失败", exc_info=True)
-                await self.ctx.send.text(f"海龟汤处理失败：{exc}", stream_id)
+                await self.ctx.send.text(f"❌海龟汤处理失败：{exc}", stream_id)
             return {"action": "abort"}
 
     async def _resume_or_open_game(self, stream_id: str, state: GameState) -> tuple[bool, str, int]:
@@ -661,28 +661,28 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
                 response_data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"OpenAI 接口返回 HTTP {exc.code}：{detail}") from exc
+            raise RuntimeError(f"LLM 请求失败 HTTP {exc.code}：{detail}") from exc
         except urllib.error.URLError as exc:
-            raise RuntimeError(f"OpenAI 接口无法连接：{exc.reason}") from exc
+            raise RuntimeError(f"LLM 服务连接失败：{exc.reason}") from exc
 
         if not isinstance(response_data, dict):
-            raise RuntimeError("OpenAI 接口返回的 JSON 顶层不是对象")
+            raise RuntimeError("LLM 返回的 JSON 顶层不是对象")
         choices = response_data.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise RuntimeError("OpenAI 接口响应缺少 choices[0]")
+            raise RuntimeError("LLM 响应缺少 choices[0]")
         message = choices[0].get("message")
         if not isinstance(message, dict):
-            raise RuntimeError("OpenAI 接口响应缺少 choices[0].message")
+            raise RuntimeError("LLM 响应缺少 choices[0].message")
         content = self._content_to_text(message.get("content"))
         if not content:
-            raise RuntimeError("OpenAI 接口响应内容为空")
+            raise RuntimeError("LLM 响应内容为空")
         return content
 
     @staticmethod
     def _chat_completions_endpoint(url: str) -> str:
         normalized_url = url.strip().rstrip("/")
         if not normalized_url:
-            raise ValueError("OpenAI 接口地址不能为空")
+            raise ValueError("AI 接口地址不能为空")
         if normalized_url.endswith("/chat/completions"):
             return normalized_url
         return f"{normalized_url}/chat/completions"
@@ -712,7 +712,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
         filtered_history: List[Dict[str, str]] = []
         for item in state.history:
             answer = item.get("answer", "").strip()
-            if "question" in item and answer in {"是", "不是"}:
+            if "question" in item and answer and not answer.startswith("无法回答"):
                 filtered_history.append({"question": item["question"], "answer": answer})
         return json.dumps(filtered_history, ensure_ascii=False)
 

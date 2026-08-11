@@ -10,8 +10,8 @@
   },
   "license": "GPL-3.0",
   "urls": {
-    "repository": "https://github.com/Mai-with-u/plugin-repo",
-    "documentation": "https://github.com/Mai-with-u/maibot-plugin-sdk/blob/main/docs/guide.md"
+    "repository": "https://github.com/Singulair-x/maibot-turtle_soup_host",
+    "documentation": "https://github.com/Singulair-x/maibot-turtle_soup_host/blob/main/README.md"
   },
   "host_application": {
     "min_version": "1.1.0",

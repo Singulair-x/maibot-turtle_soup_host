@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from stat import S_IMODE
 from typing import Any, Dict, List, Mapping
 
 import asyncio
 import json
+import os
 import random
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -100,6 +103,11 @@ class PluginSectionConfig(PluginConfigBase):
         default="1.3.0",
         description="配置版本",
         json_schema_extra={"label": "配置版本", "hint": "", "disabled": True},
+    )
+    allow_private_submission: bool = Field(
+        default=False,
+        description="是否允许私聊用户直接向共享题库投稿",
+        json_schema_extra={"label": "允许私聊投稿", "hint": "开启后，私聊用户可以用 /hgt 投稿 将新题直接加入题库。"},
     )
 
 
@@ -291,11 +299,12 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             self._validate_config()
             self.ctx.logger.info("海龟汤游戏插件配置已更新：%s", version)
 
-    @Command("hgt", description="管理海龟汤游戏", pattern=r"^/hgt(?:\s+(?P<arguments>.*))?$")
+    @Command("hgt", description="管理海龟汤游戏", pattern=r"(?s)^/hgt(?:\s+(?P<arguments>.*))?$")
     async def handle_hgt(
         self,
         stream_id: str = "",
         user_id: str = "",
+        group_id: str | None = None,
         **kwargs: Any,
     ) -> tuple[bool, str, int]:
         """处理海龟汤管理命令。"""
@@ -312,6 +321,15 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             return await self._list_soups(stream_id)
         if raw_arguments == "导入" or raw_arguments.startswith("导入 "):
             return await self._import_soup(stream_id, user_id, raw_arguments[2:].strip())
+
+        parts = raw_arguments.split(maxsplit=1)
+        if parts and parts[0] == "投稿":
+            if not self.config.plugin.allow_private_submission:
+                return await self._respond_command("私聊投稿尚未启用。", stream_id)
+            if group_id != "" or not user_id:
+                return await self._respond_command("请在私聊中发送 /hgt 投稿 查看格式。", stream_id)
+            content = parts[1] if len(parts) == 2 else ""
+            return await self._submit_soup(stream_id, content)
 
         lock = self._get_stream_lock(stream_id)
         async with lock:
@@ -342,23 +360,50 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             return await self._respond_command(
                 "ℹ️用法：/hgt 导入 <汤面> <汤底> [汤名]。各部分可用 | 或换行分隔。", stream_id
             )
-        puzzle, solution, name = parsed
-
-        async with self._soup_lock:
-            try:
-                raw_soups = json.loads(await asyncio.to_thread(self._soup_path.read_text, encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"海龟汤题库 JSON 格式错误：{self._soup_path}") from exc
-            if not isinstance(raw_soups, list):
-                raise ValueError("海龟汤题库必须是数组")
-
-            soup_id = self._next_soup_id()
-            raw_soups.append({"id": soup_id, "name": name, "puzzle": puzzle, "solution": solution})
-            content = json.dumps(raw_soups, ensure_ascii=False, indent=2)
-            await asyncio.to_thread(self._soup_path.write_text, content, encoding="utf-8")
-            await self._load_soups()
-
+        soup_id = await self._add_soup(parsed)
         return await self._respond_command(f"✅已导入海龟汤，编号：{soup_id}。", stream_id)
+
+    async def _submit_soup(self, stream_id: str, content: str) -> tuple[bool, str, int]:
+        """接收私聊投稿，使用明确分隔的汤面和汤底。"""
+
+        parsed = self._parse_import_content(content)
+        if parsed is None or ("|" not in content and "\n" not in content):
+            return await self._respond_command(
+                "请按以下格式发送一条私聊消息。\n"
+                "/hgt 投稿 汤面 | 汤底 | 汤名\n"
+                "各部分也可用换行分隔，汤名可省略。",
+                stream_id,
+            )
+        soup_id = await self._add_soup(parsed)
+        return await self._respond_command(f"✅投稿成功，海龟汤编号：{soup_id}。", stream_id)
+
+    async def _add_soup(self, fields: tuple[str, str, str]) -> str:
+        async with self._soup_lock:
+            soup_id, self._soups = await asyncio.to_thread(self._append_soup_file, fields)
+        return soup_id
+
+    def _append_soup_file(self, fields: tuple[str, str, str]) -> tuple[str, Dict[str, Soup]]:
+        """从当前题库分配编号，原子追加题目并保留已有记录的扩展字段。"""
+
+        raw_soups, soups = self._read_soups(self._soup_path)
+        soup_id = self._next_soup_id(soups)
+        puzzle, solution, name = fields
+        raw_soups.append({"id": soup_id, "name": name, "puzzle": puzzle, "solution": solution})
+
+        mode = S_IMODE(self._soup_path.stat().st_mode)
+        fd, temp_path = tempfile.mkstemp(prefix=".soup-", dir=self._soup_path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(raw_soups, handle, ensure_ascii=False, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp_path, mode)
+            os.replace(temp_path, self._soup_path)
+        finally:
+            Path(temp_path).unlink(missing_ok=True)
+
+        soups[soup_id] = Soup(soup_id=soup_id, name=name, puzzle=puzzle, solution=solution)
+        return soup_id, soups
 
     @staticmethod
     def _parse_import_content(content: str) -> tuple[str, str, str] | None:
@@ -382,12 +427,10 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             return None
         return puzzle, solution, name
 
-    def _next_soup_id(self) -> str:
-        numeric_ids = [int(soup_id) for soup_id in self._soups if soup_id.isdigit()]
-        next_id = max(numeric_ids, default=0) + 1
-        while str(next_id) in self._soups:
-            next_id += 1
-        return str(next_id)
+    @staticmethod
+    def _next_soup_id(soups: Mapping[str, Soup]) -> str:
+        numeric_ids = [int(soup_id) for soup_id in soups if soup_id.isdecimal()]
+        return str(max(numeric_ids, default=0) + 1)
 
     async def _list_soups(self, stream_id: str) -> tuple[bool, str, int]:
         """列出题库中的全部海龟汤名称。"""
@@ -411,7 +454,8 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             "/hgt 暂停：暂停并保存当前游戏状态。\n"
             "/hgt 结束：结束游戏并输出汤底。\n"
             "/hgt 结束 1：结束游戏但不输出汤底。\n\n"
-            "/hgt 导入 <汤面> <汤底> [汤名]：管理员导入新汤；各部分可用 | 或换行分隔。\n\n"
+            "/hgt 导入 <汤面> <汤底> [汤名]：管理员导入新汤；各部分可用 | 或换行分隔。\n"
+            "/hgt 投稿 汤面 | 汤底 | 汤名：开启私聊投稿后可用，汤名可省略。\n\n"
             "🎮游戏进行时：\n"
             f"{question_prefix} <问题>：向主持人提问。\n"
             f"{hint_prefix}：请求一条提示。\n"
@@ -781,12 +825,11 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
                     raise ValueError(f"{name}不能作为{other_name}的开头")
 
     async def _load_soups(self) -> None:
-        soups = await asyncio.to_thread(self._read_soups, self._soup_path)
-        self._soups = soups
+        _, self._soups = await asyncio.to_thread(self._read_soups, self._soup_path)
 
     @staticmethod
-    def _read_soups(soup_path: Path) -> Dict[str, Soup]:
-        """读取并校验题库，返回与插件共享状态隔离的新字典。"""
+    def _read_soups(soup_path: Path) -> tuple[List[Any], Dict[str, Soup]]:
+        """读取并校验题库，返回原始记录及按编号索引的题目。"""
 
         try:
             raw_soups = json.loads(soup_path.read_text(encoding="utf-8"))
@@ -808,7 +851,7 @@ class TurtleSoupHostPlugin(MaiBotPlugin):
             if soup_id in soups:
                 raise ValueError(f"海龟汤题库存在重复编号：{soup_id}")
             soups[soup_id] = Soup(soup_id=soup_id, name=name, puzzle=puzzle, solution=solution)
-        return soups
+        return raw_soups, soups
 
     async def _load_states(self) -> None:
         if self._state_path is None:

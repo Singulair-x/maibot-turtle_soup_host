@@ -21,6 +21,7 @@
 [plugin]
 enabled = true
 config_version = "1.3.0"
+allow_private_submission = false
 
 [llm]
 url = "https://api.deepseek.com/v1/chat/completions"
@@ -46,6 +47,7 @@ qq_numbers = ["123456789"]
 | --- | --- |
 | `plugin.enabled` | 是否启用插件。 |
 | `plugin.config_version` | 配置结构版本，请保持为插件生成的版本。 |
+| `plugin.allow_private_submission` | 是否允许私聊用户直接向题库投稿，默认关闭。 |
 | `llm.url` | OpenAI 兼容接口地址。可以填写完整的 `/chat/completions` 地址，或以 `/v1` 结尾的基础地址。 |
 | `llm.api_key` | 接口密钥。由网关统一鉴权时可以留空。 |
 | `llm.model_name` | 模型名称。 |
@@ -84,7 +86,7 @@ qq_numbers = ["123456789"]
 | `puzzle` | 向参与者公开的汤面。 |
 | `solution` | 供主持模型判断问题和最终猜测使用的汤底。 |
 
-所有字段都不能为空，`id` 不能重复。管理员通过命令导入新汤时，插件会直接更新 `soup.json`，自动分配下一个数字编号；未填写汤名时使用“无名汤”。
+所有字段都不能为空，`id` 不能重复。通过管理员导入或私聊投稿新增题目时，插件会直接更新 `soup.json`，自动分配题号；未填写汤名时使用“无名汤”。
 
 ## 使用方法
 
@@ -106,6 +108,16 @@ qq_numbers = ["123456789"]
 ```text
 /hgt 导入 男人每天只坐电梯到七楼 | 男人身高不够，按不到十楼按钮 | 十楼按钮
 ```
+
+### 私聊投稿
+
+在 WebUI 中打开「允许私聊投稿」，也可在 `config.toml` 的 `[plugin]` 下设置 `allow_private_submission = true`。开启后，私聊用户可以将汤面、汤底和可选的汤名作为一条消息发送给机器人。
+
+```text
+/hgt 投稿 汤面 | 汤底 | 汤名
+```
+
+各部分也可用换行分隔。单发 `/hgt 投稿` 可查看格式。投稿成功后，题目会直接加入共享题库，机器人会回复题号。
 
 ### 游戏消息
 
@@ -131,7 +143,7 @@ qq_numbers = ["123456789"]
 7. 需要暂时离开时发送 `/hgt 暂停`，之后发送 `/hgt` 恢复。
 
 ## 开发信息
-- 版本：1.0.0
+- 版本：1.1.0
 - 许可证：GPL-3.0
 
 开发中参考了 [My_Fucked_turtle_soup](https://github.com/svila-ylym/My_Fucked_turtle_soup-Maimbot) 插件。
